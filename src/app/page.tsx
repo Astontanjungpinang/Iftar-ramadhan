@@ -3,6 +3,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 
 // --- TYPES ---
+type PaymentStatus = 'Paid' | 'DP' | 'Tentative' | 'City Ledger' | 'Compliment';
+
 interface ReservationData {
   id_reservasi: string;
   tanggal_reservasi: string;
@@ -12,7 +14,7 @@ interface ReservationData {
   pax_dewasa: number;
   pax_anak_bayar: number;
   pax_anak_free: number;
-  status_pembayaran: 'Paid' | 'DP' | 'Tentative' | 'Compliment';
+  status_pembayaran: PaymentStatus;
   status_booking: 'Active' | 'Cancelled';
   total_tagihan: number;
   nominal_dp?: number;
@@ -77,6 +79,8 @@ const getStatusBadgeClass = (status: string) => {
       return 'bg-blue-100 text-blue-800';
     case 'Tentative':
       return 'bg-amber-100 text-amber-800';
+    case 'City Ledger':
+      return 'bg-indigo-100 text-indigo-800';
     case 'Compliment':
       return 'bg-purple-100 text-purple-800';
     default:
@@ -100,15 +104,16 @@ export default function RamadhanReservationPage() {
     pax_dewasa: 2,
     pax_anak_bayar: 0,
     pax_anak_free: 0,
-    status_pembayaran: 'DP' as 'Paid' | 'DP' | 'Tentative' | 'Compliment',
+    status_pembayaran: 'DP' as PaymentStatus,
     nominal_dp: 0,
     input_by: '',
     catatan: '',
   });
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [updatingPayment, setUpdatingPayment] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // State Modal Detail Meja Terisi (untuk lihat / cancel)
+  // State Modal Detail Meja Terisi (untuk lihat / lunasi / cancel)
   const [detailTable, setDetailTable] = useState<TableItem | null>(null);
 
   // State Modal Detail Baris Report (Remark & Pembayaran)
@@ -251,6 +256,37 @@ export default function RamadhanReservationPage() {
       showToast('error', 'Gagal menghubungi server.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // --- PELUNASAN (UBAH STATUS KE PAID) ---
+  const handleMarkPaid = async (idReservasi: string) => {
+    const confirmPaid = window.confirm(
+      `Konfirmasi pelunasan untuk reservasi ${idReservasi}? Status akan diubah menjadi Paid (Lunas).`
+    );
+    if (!confirmPaid) return;
+
+    setUpdatingPayment(true);
+    try {
+      const res = await fetch('/api/reservasi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mark_paid', id_reservasi: idReservasi }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast('success', json.message || 'Pembayaran berhasil dilunasi!');
+        setDetailTable(null);
+        setDetailReport(null);
+        if (activeTab === 'tables') fetchTables(selectedDate);
+        if (activeTab === 'report') fetchReport();
+      } else {
+        showToast('error', json.message || 'Gagal memperbarui status pelunasan.');
+      }
+    } catch {
+      showToast('error', 'Terjadi kesalahan saat memproses pelunasan.');
+    } finally {
+      setUpdatingPayment(false);
     }
   };
 
@@ -488,6 +524,15 @@ export default function RamadhanReservationPage() {
                       Number(t.reservation.pax_anak_free)
                     : 0;
 
+                  const shortStatus =
+                    t.reservation?.status_pembayaran === 'Compliment'
+                      ? 'Comp'
+                      : t.reservation?.status_pembayaran === 'Tentative'
+                      ? 'Tent'
+                      : t.reservation?.status_pembayaran === 'City Ledger'
+                      ? 'CL'
+                      : t.reservation?.status_pembayaran;
+
                   return (
                     <button
                       key={t.id_meja}
@@ -558,14 +603,12 @@ export default function RamadhanReservationPage() {
                                   ? 'bg-amber-800 text-white'
                                   : t.reservation.status_pembayaran === 'Compliment'
                                   ? 'bg-purple-700 text-white'
+                                  : t.reservation.status_pembayaran === 'City Ledger'
+                                  ? 'bg-indigo-700 text-white'
                                   : 'bg-emerald-800 text-white'
                               }`}
                             >
-                              {t.reservation.status_pembayaran === 'Compliment'
-                                ? 'Comp'
-                                : t.reservation.status_pembayaran === 'Tentative'
-                                ? 'Tent'
-                                : t.reservation.status_pembayaran}
+                              {shortStatus}
                             </span>
                           </div>
                         </div>
@@ -712,7 +755,7 @@ export default function RamadhanReservationPage() {
                         <td className="py-3 px-4 text-center">{r.pax_anak_free}</td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${getStatusBadgeClass(
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${getStatusBadgeClass(
                               r.status_pembayaran
                             )}`}
                           >
@@ -947,11 +990,7 @@ export default function RamadhanReservationPage() {
                     onChange={(e) =>
                       setFormState({
                         ...formState,
-                        status_pembayaran: e.target.value as
-                          | 'Paid'
-                          | 'DP'
-                          | 'Tentative'
-                          | 'Compliment',
+                        status_pembayaran: e.target.value as PaymentStatus,
                       })
                     }
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none"
@@ -959,6 +998,7 @@ export default function RamadhanReservationPage() {
                     <option value="DP">DP (Down Payment)</option>
                     <option value="Paid">Paid (Lunas)</option>
                     <option value="Tentative">Tentative (Belum Pasti)</option>
+                    <option value="City Ledger">City Ledger</option>
                     <option value="Compliment">Compliment (Rp 0)</option>
                   </select>
                 </div>
@@ -1167,19 +1207,32 @@ export default function RamadhanReservationPage() {
                 </div>
               )}
 
-              <div className="pt-3 flex justify-between gap-2">
+              <div className="pt-3 flex flex-wrap justify-between gap-2">
                 <button
                   onClick={() => handleCancelReservation(detailTable.reservation!.id_reservasi)}
                   className="px-3 py-2 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200"
                 >
-                  Batalkan Reservasi
+                  Batalkan
                 </button>
-                <button
-                  onClick={() => setDetailTable(null)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
-                >
-                  Tutup
-                </button>
+                <div className="flex gap-2">
+                  {(detailTable.reservation.status_pembayaran === 'DP' ||
+                    detailTable.reservation.status_pembayaran === 'Tentative' ||
+                    detailTable.reservation.status_pembayaran === 'City Ledger') && (
+                    <button
+                      disabled={updatingPayment}
+                      onClick={() => handleMarkPaid(detailTable.reservation!.id_reservasi)}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      {updatingPayment ? 'Memproses...' : 'Lunasi (Paid)'}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setDetailTable(null)}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
+                  >
+                    Tutup
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1291,7 +1344,18 @@ export default function RamadhanReservationPage() {
                 </p>
               </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="pt-2 flex justify-end gap-2">
+                {(detailReport.status_pembayaran === 'DP' ||
+                  detailReport.status_pembayaran === 'Tentative' ||
+                  detailReport.status_pembayaran === 'City Ledger') && (
+                  <button
+                    disabled={updatingPayment}
+                    onClick={() => handleMarkPaid(detailReport.id_reservasi)}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {updatingPayment ? 'Memproses...' : 'Lunasi (Paid)'}
+                  </button>
+                )}
                 <button
                   onClick={() => setDetailReport(null)}
                   className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
