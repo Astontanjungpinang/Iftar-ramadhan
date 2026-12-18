@@ -58,6 +58,15 @@ const formatRupiah = (amount: number) =>
     minimumFractionDigits: 0,
   }).format(Number(amount) || 0);
 
+// Helper Format Tanggal: YYYY-MM-DD -> DD - MM - YYYY
+const formatTanggal = (dateStr: string) => {
+  if (!dateStr) return '-';
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return dateStr;
+  const [year, month, day] = parts;
+  return `${day} - ${month} - ${year}`;
+};
+
 // Default Tanggal: Hari ini atau awal Ramadhan 2027 (misal 2027-02-08)
 const getTodayStr = () => new Date().toISOString().split('T')[0];
 
@@ -209,7 +218,7 @@ export default function RamadhanReservationPage() {
           pax_anak_bayar: 0,
           pax_anak_free: 0,
           status_pembayaran: 'DP',
-          input_by: formState.input_by, // Pertahankan nama staf agar praktis
+          input_by: formState.input_by,
           catatan: '',
         });
         fetchTables(selectedDate);
@@ -271,7 +280,7 @@ export default function RamadhanReservationPage() {
     ];
     const rows = reportData.map((r) => [
       r.id_reservasi,
-      r.tanggal_reservasi,
+      formatTanggal(r.tanggal_reservasi),
       r.id_meja,
       `"${r.nama_tamu}"`,
       `'${r.no_hp}`,
@@ -300,7 +309,6 @@ export default function RamadhanReservationPage() {
     document.body.removeChild(link);
   };
 
-  // Statistik singkat di tab Denah
   const reservedCount = tables.filter((t) => t.is_reserved).length;
   const availableCount = tables.length - reservedCount;
 
@@ -367,7 +375,6 @@ export default function RamadhanReservationPage() {
         {/* ================= TAB 1: DENAH MEJA ================= */}
         {activeTab === 'tables' && (
           <div className="space-y-5">
-            {/* Toolbar Tanggal & Ringkasan */}
             <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div className="flex items-center gap-3">
                 <label className="text-sm font-semibold text-slate-700">Pilih Tanggal:</label>
@@ -397,7 +404,6 @@ export default function RamadhanReservationPage() {
               </div>
             </div>
 
-            {/* Grid Meja */}
             {loadingTables ? (
               <div className="text-center py-16 text-slate-500 text-sm">Memuat status meja...</div>
             ) : tables.length === 0 ? (
@@ -419,7 +425,6 @@ export default function RamadhanReservationPage() {
                       type="button"
                       onClick={() => {
                         if (t.is_reserved) {
-                          // Tidak bisa direservasi ulang; hanya buka modal detail / cancel
                           setDetailTable(t);
                         } else {
                           setModalTable(t);
@@ -482,7 +487,6 @@ export default function RamadhanReservationPage() {
         {/* ================= TAB 2: REPORT HARIAN & BULANAN ================= */}
         {activeTab === 'report' && (
           <div className="space-y-5">
-            {/* Filter Control */}
             <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs font-semibold">
@@ -533,7 +537,6 @@ export default function RamadhanReservationPage() {
               </button>
             </div>
 
-            {/* Summary Cards */}
             {reportSummary && (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -567,7 +570,6 @@ export default function RamadhanReservationPage() {
               </div>
             )}
 
-            {/* Table Report */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
               {loadingReport ? (
                 <div className="text-center py-12 text-sm text-slate-500">Memuat laporan...</div>
@@ -593,7 +595,9 @@ export default function RamadhanReservationPage() {
                   <tbody className="divide-y divide-slate-100">
                     {reportData.map((r) => (
                       <tr key={r.id_reservasi} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 whitespace-nowrap">{r.tanggal_reservasi}</td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {formatTanggal(r.tanggal_reservasi)}
+                        </td>
                         <td className="py-3 px-4 font-semibold">{r.id_meja}</td>
                         <td className="py-3 px-4">
                           <div className="font-medium">{r.nama_tamu}</div>
@@ -672,7 +676,9 @@ export default function RamadhanReservationPage() {
                   <tbody className="divide-y divide-slate-100">
                     {forecastList.map((f) => (
                       <tr key={f.tanggal} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-semibold whitespace-nowrap">{f.tanggal}</td>
+                        <td className="py-3 px-4 font-semibold whitespace-nowrap">
+                          {formatTanggal(f.tanggal)}
+                        </td>
                         <td className="py-3 px-4 text-center">
                           <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">
                             {f.total_meja_terisi}
@@ -708,7 +714,7 @@ export default function RamadhanReservationPage() {
               <div>
                 <h3 className="font-bold text-base">Reservasi {modalTable.nama_meja}</h3>
                 <p className="text-xs text-blue-200">
-                  Tanggal: {selectedDate} • {modalTable.area}
+                  Tanggal: {formatTanggal(selectedDate)} • {modalTable.area}
                 </p>
               </div>
               <button
