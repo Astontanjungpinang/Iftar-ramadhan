@@ -67,9 +67,6 @@ const formatTanggal = (dateStr: string) => {
   return `${day} - ${month} - ${year}`;
 };
 
-// Default Tanggal: Hari ini atau awal Ramadhan 2027 (misal 2027-02-08)
-const getTodayStr = () => new Date().toISOString().split('T')[0];
-
 export default function RamadhanReservationPage() {
   const [activeTab, setActiveTab] = useState<'tables' | 'report' | 'forecast'>('tables');
 
@@ -108,6 +105,8 @@ export default function RamadhanReservationPage() {
   const [forecastList, setForecastList] = useState<ForecastItem[]>([]);
   const [totalMejaHotel, setTotalMejaHotel] = useState<number>(0);
   const [loadingForecast, setLoadingForecast] = useState<boolean>(false);
+  const [forecastDays, setForecastDays] = useState<number>(30); // 1 - 30 hari, 0 = Semua
+  const [forecastStartDate, setForecastStartDate] = useState<string>('2027-02-01');
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -311,6 +310,42 @@ export default function RamadhanReservationPage() {
 
   const reservedCount = tables.filter((t) => t.is_reserved).length;
   const availableCount = tables.length - reservedCount;
+
+  // Filter Forecast berdasarkan tanggal mulai & rentang 1-30 hari
+  const filteredForecast = forecastList.filter((f) => {
+    if (forecastDays === 0) return true;
+    const start = new Date(forecastStartDate);
+    const end = new Date(start);
+    end.setDate(start.getDate() + (forecastDays - 1));
+    const current = new Date(f.tanggal);
+    return current >= start && current <= end;
+  });
+
+  // Ringkasan kotak-kotak Forecast
+  const forecastSummary = filteredForecast.reduce(
+    (acc, f) => {
+      const dewasa = Number(f.pax_dewasa) || 0;
+      const anakBayar = Number(f.pax_anak_bayar) || 0;
+      const anakFree = Number(f.pax_anak_free) || 0;
+      acc.total_meja_terisi += Number(f.total_meja_terisi) || 0;
+      acc.pax_dewasa += dewasa;
+      acc.pax_anak_bayar += anakBayar;
+      acc.pax_anak_free += anakFree;
+      acc.total_pax += dewasa + anakBayar + anakFree;
+      acc.pax_compliment += Number(f.pax_compliment) || 0;
+      acc.total_revenue += Number(f.estimasi_revenue) || 0;
+      return acc;
+    },
+    {
+      total_meja_terisi: 0,
+      pax_dewasa: 0,
+      pax_anak_bayar: 0,
+      pax_anak_free: 0,
+      total_pax: 0,
+      pax_compliment: 0,
+      total_revenue: 0,
+    }
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 pb-16">
@@ -635,7 +670,8 @@ export default function RamadhanReservationPage() {
         {/* ================= TAB 3: FORECAST RESERVASI ================= */}
         {activeTab === 'forecast' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex items-center justify-between">
+            {/* Header & Filter Rentang 1 - 30 Hari */}
+            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-slate-800">
                   Forecast Okupansi & Revenue Ramadhan 2027
@@ -644,20 +680,88 @@ export default function RamadhanReservationPage() {
                   Total kapasitas hotel: <strong>{totalMejaHotel} meja</strong>
                 </p>
               </div>
-              <button
-                onClick={fetchForecast}
-                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium"
-              >
-                Refresh Forecast
-              </button>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-semibold text-slate-600">Mulai:</label>
+                  <input
+                    type="date"
+                    value={forecastStartDate}
+                    onChange={(e) => setForecastStartDate(e.target.value)}
+                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-semibold text-slate-600">Rentang:</label>
+                  <select
+                    value={forecastDays}
+                    onChange={(e) => setForecastDays(Number(e.target.value))}
+                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white"
+                  >
+                    <option value={0}>Semua Tanggal</option>
+                    {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        {d} Hari
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  onClick={fetchForecast}
+                  className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium"
+                >
+                  Refresh Forecast
+                </button>
+              </div>
             </div>
 
+            {/* Kotak Ringkasan Forecast (Sama seperti Report + Total Pax) */}
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500">Meja Terisi</div>
+                <div className="text-xl font-bold mt-1">{forecastSummary.total_meja_terisi}</div>
+              </div>
+              <div className="bg-blue-50 p-4 rounded-xl border border-blue-200 shadow-sm">
+                <div className="text-xs text-blue-700 font-medium">Total Pax</div>
+                <div className="text-xl font-bold text-[#00215b] mt-1">
+                  {forecastSummary.total_pax}
+                </div>
+              </div>
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500">Pax Dewasa</div>
+                <div className="text-xl font-bold mt-1">{forecastSummary.pax_dewasa}</div>
+              </div>
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500">Anak Berbayar</div>
+                <div className="text-xl font-bold mt-1">{forecastSummary.pax_anak_bayar}</div>
+              </div>
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500">Anak Free</div>
+                <div className="text-xl font-bold mt-1">{forecastSummary.pax_anak_free}</div>
+              </div>
+              <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 shadow-sm">
+                <div className="text-xs text-amber-700">Pax Compliment</div>
+                <div className="text-xl font-bold text-amber-800 mt-1">
+                  {forecastSummary.pax_compliment}
+                </div>
+              </div>
+              <div className="bg-[#00215b] p-4 rounded-xl text-white shadow-sm col-span-2 md:col-span-1">
+                <div className="text-xs text-blue-200">Total Revenue</div>
+                <div className="text-lg font-bold mt-1">
+                  {formatRupiah(forecastSummary.total_revenue)}
+                </div>
+              </div>
+            </div>
+
+            {/* Tabel Rincian Forecast */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
               {loadingForecast ? (
                 <div className="text-center py-12 text-sm text-slate-500">Memuat forecast...</div>
-              ) : forecastList.length === 0 ? (
+              ) : filteredForecast.length === 0 ? (
                 <div className="text-center py-12 text-sm text-slate-500">
-                  Belum ada data reservasi masuk untuk dihitung sebagai forecast.
+                  Tidak ada data reservasi pada rentang tanggal ini.
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -666,6 +770,7 @@ export default function RamadhanReservationPage() {
                       <th className="py-3 px-4">Tanggal</th>
                       <th className="py-3 px-4 text-center">Meja Terisi</th>
                       <th className="py-3 px-4 text-center">Sisa Meja</th>
+                      <th className="py-3 px-4 text-center">Total Pax</th>
                       <th className="py-3 px-4 text-center">Pax Dewasa</th>
                       <th className="py-3 px-4 text-center">Anak Bayar</th>
                       <th className="py-3 px-4 text-center">Anak Free</th>
@@ -674,30 +779,39 @@ export default function RamadhanReservationPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {forecastList.map((f) => (
-                      <tr key={f.tanggal} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-semibold whitespace-nowrap">
-                          {formatTanggal(f.tanggal)}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">
-                            {f.total_meja_terisi}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center font-medium text-slate-600">
-                          {f.sisa_meja}
-                        </td>
-                        <td className="py-3 px-4 text-center">{f.pax_dewasa}</td>
-                        <td className="py-3 px-4 text-center">{f.pax_anak_bayar}</td>
-                        <td className="py-3 px-4 text-center">{f.pax_anak_free}</td>
-                        <td className="py-3 px-4 text-center text-amber-700 font-medium">
-                          {f.pax_compliment}
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-[#00215b] whitespace-nowrap">
-                          {formatRupiah(f.estimasi_revenue)}
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredForecast.map((f) => {
+                      const rowTotalPax =
+                        (Number(f.pax_dewasa) || 0) +
+                        (Number(f.pax_anak_bayar) || 0) +
+                        (Number(f.pax_anak_free) || 0);
+                      return (
+                        <tr key={f.tanggal} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-semibold whitespace-nowrap">
+                            {formatTanggal(f.tanggal)}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">
+                              {f.total_meja_terisi}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-center font-medium text-slate-600">
+                            {f.sisa_meja}
+                          </td>
+                          <td className="py-3 px-4 text-center font-bold text-[#00215b]">
+                            {rowTotalPax}
+                          </td>
+                          <td className="py-3 px-4 text-center">{f.pax_dewasa}</td>
+                          <td className="py-3 px-4 text-center">{f.pax_anak_bayar}</td>
+                          <td className="py-3 px-4 text-center">{f.pax_anak_free}</td>
+                          <td className="py-3 px-4 text-center text-amber-700 font-medium">
+                            {f.pax_compliment}
+                          </td>
+                          <td className="py-3 px-4 text-right font-bold text-[#00215b] whitespace-nowrap">
+                            {formatRupiah(f.estimasi_revenue)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
