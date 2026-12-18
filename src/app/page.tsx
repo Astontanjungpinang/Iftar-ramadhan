@@ -12,9 +12,10 @@ interface ReservationData {
   pax_dewasa: number;
   pax_anak_bayar: number;
   pax_anak_free: number;
-  status_pembayaran: 'Paid' | 'DP' | 'Compliment';
+  status_pembayaran: 'Paid' | 'DP' | 'Tentative' | 'Compliment';
   status_booking: 'Active' | 'Cancelled';
   total_tagihan: number;
+  nominal_dp?: number;
   input_by: string;
   catatan: string;
   created_at: string;
@@ -67,6 +68,22 @@ const formatTanggal = (dateStr: string) => {
   return `${day} - ${month} - ${year}`;
 };
 
+// Helper Badge Status Pembayaran
+const getStatusBadgeClass = (status: string) => {
+  switch (status) {
+    case 'Paid':
+      return 'bg-emerald-100 text-emerald-800';
+    case 'DP':
+      return 'bg-blue-100 text-blue-800';
+    case 'Tentative':
+      return 'bg-amber-100 text-amber-800';
+    case 'Compliment':
+      return 'bg-purple-100 text-purple-800';
+    default:
+      return 'bg-slate-100 text-slate-800';
+  }
+};
+
 export default function RamadhanReservationPage() {
   const [activeTab, setActiveTab] = useState<'tables' | 'report' | 'forecast'>('tables');
 
@@ -83,7 +100,8 @@ export default function RamadhanReservationPage() {
     pax_dewasa: 2,
     pax_anak_bayar: 0,
     pax_anak_free: 0,
-    status_pembayaran: 'DP' as 'Paid' | 'DP' | 'Compliment',
+    status_pembayaran: 'DP' as 'Paid' | 'DP' | 'Tentative' | 'Compliment',
+    nominal_dp: 0,
     input_by: '',
     catatan: '',
   });
@@ -206,6 +224,7 @@ export default function RamadhanReservationPage() {
           tanggal_reservasi: selectedDate,
           id_meja: modalTable.id_meja,
           ...formState,
+          nominal_dp: formState.status_pembayaran === 'DP' ? Number(formState.nominal_dp) || 0 : 0,
         }),
       });
       const json = await res.json();
@@ -220,6 +239,7 @@ export default function RamadhanReservationPage() {
           pax_anak_bayar: 0,
           pax_anak_free: 0,
           status_pembayaran: 'DP',
+          nominal_dp: 0,
           input_by: formState.input_by,
           catatan: '',
         });
@@ -276,6 +296,7 @@ export default function RamadhanReservationPage() {
       'Anak Berbayar',
       'Anak Free',
       'Status Bayar',
+      'Nominal DP',
       'Total Tagihan',
       'Input By',
       'Catatan',
@@ -290,6 +311,7 @@ export default function RamadhanReservationPage() {
       r.pax_anak_bayar,
       r.pax_anak_free,
       r.status_pembayaran,
+      Number(r.nominal_dp) || 0,
       r.total_tagihan,
       `"${r.input_by}"`,
       `"${r.catatan || ''}"`,
@@ -311,8 +333,14 @@ export default function RamadhanReservationPage() {
     document.body.removeChild(link);
   };
 
-  const reservedCount = tables.filter((t) => t.is_reserved).length;
-  const availableCount = tables.length - reservedCount;
+  // Statistik Meja
+  const tentativeCount = tables.filter(
+    (t) => t.is_reserved && t.reservation?.status_pembayaran === 'Tentative'
+  ).length;
+  const confirmedCount = tables.filter(
+    (t) => t.is_reserved && t.reservation?.status_pembayaran !== 'Tentative'
+  ).length;
+  const availableCount = tables.length - confirmedCount - tentativeCount;
 
   // Filter Forecast berdasarkan rentang Dari Tanggal -> Sampai Tanggal
   const filteredForecast = forecastList.filter((f) => {
@@ -427,10 +455,14 @@ export default function RamadhanReservationPage() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  Terisi: {reservedCount}
+                  Terisi: {confirmedCount}
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold border border-amber-200">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                  Tentative: {tentativeCount}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
                   <span className="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
@@ -448,6 +480,8 @@ export default function RamadhanReservationPage() {
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 2xl:grid-cols-12 gap-2">
                 {tables.map((t) => {
+                  const isTentative =
+                    t.is_reserved && t.reservation?.status_pembayaran === 'Tentative';
                   const totalPax = t.reservation
                     ? Number(t.reservation.pax_dewasa) +
                       Number(t.reservation.pax_anak_bayar) +
@@ -466,7 +500,9 @@ export default function RamadhanReservationPage() {
                         }
                       }}
                       className={`relative rounded-lg p-2 text-left border transition shadow-sm flex flex-col justify-between min-h-[76px] ${
-                        t.is_reserved
+                        isTentative
+                          ? 'bg-amber-500 border-amber-600 text-white hover:bg-amber-600'
+                          : t.is_reserved
                           ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
                           : 'bg-white border-slate-200 text-slate-800 hover:border-[#00215b] hover:shadow-md'
                       }`}
@@ -478,7 +514,11 @@ export default function RamadhanReservationPage() {
                           </div>
                           <div
                             className={`text-[10px] leading-tight truncate mt-0.5 ${
-                              t.is_reserved ? 'text-emerald-100' : 'text-slate-500'
+                              isTentative
+                                ? 'text-amber-100'
+                                : t.is_reserved
+                                ? 'text-emerald-100'
+                                : 'text-slate-500'
                             }`}
                           >
                             {t.area}
@@ -489,24 +529,42 @@ export default function RamadhanReservationPage() {
                           className={`w-2 h-2 rounded-full shrink-0 mt-0.5 ${
                             t.is_reserved ? 'bg-white' : 'bg-slate-300'
                           }`}
-                          title={t.is_reserved ? 'Sudah Direservasi' : 'Tersedia'}
+                          title={
+                            isTentative
+                              ? 'Tentative'
+                              : t.is_reserved
+                              ? 'Sudah Direservasi'
+                              : 'Tersedia'
+                          }
                         />
                       </div>
 
                       {t.is_reserved && t.reservation ? (
-                        <div className="mt-1.5 pt-1 border-t border-emerald-500/60 text-[10px] leading-tight space-y-0.5">
+                        <div
+                          className={`mt-1.5 pt-1 border-t text-[10px] leading-tight space-y-0.5 ${
+                            isTentative ? 'border-amber-400/70' : 'border-emerald-500/60'
+                          }`}
+                        >
                           <div className="font-semibold truncate">{t.reservation.nama_tamu}</div>
-                          <div className="text-emerald-100 flex items-center justify-between gap-1">
+                          <div
+                            className={`flex items-center justify-between gap-1 ${
+                              isTentative ? 'text-amber-100' : 'text-emerald-100'
+                            }`}
+                          >
                             <span>{totalPax}p</span>
                             <span
                               className={`px-1 rounded text-[9px] font-bold ${
-                                t.reservation.status_pembayaran === 'Compliment'
-                                  ? 'bg-amber-400 text-amber-950'
+                                isTentative
+                                  ? 'bg-amber-800 text-white'
+                                  : t.reservation.status_pembayaran === 'Compliment'
+                                  ? 'bg-purple-700 text-white'
                                   : 'bg-emerald-800 text-white'
                               }`}
                             >
                               {t.reservation.status_pembayaran === 'Compliment'
                                 ? 'Comp'
+                                : t.reservation.status_pembayaran === 'Tentative'
+                                ? 'Tent'
                                 : t.reservation.status_pembayaran}
                             </span>
                           </div>
@@ -628,6 +686,7 @@ export default function RamadhanReservationPage() {
                       <th className="py-3 px-4 text-center">Anak Bayar</th>
                       <th className="py-3 px-4 text-center">Anak Free</th>
                       <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">DP</th>
                       <th className="py-3 px-4 text-right">Tagihan</th>
                       <th className="py-3 px-4">Staf</th>
                     </tr>
@@ -653,16 +712,17 @@ export default function RamadhanReservationPage() {
                         <td className="py-3 px-4 text-center">{r.pax_anak_free}</td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                              r.status_pembayaran === 'Compliment'
-                                ? 'bg-amber-100 text-amber-800'
-                                : r.status_pembayaran === 'Paid'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${getStatusBadgeClass(
+                              r.status_pembayaran
+                            )}`}
                           >
                             {r.status_pembayaran}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-medium text-blue-700 whitespace-nowrap">
+                          {r.status_pembayaran === 'DP' && Number(r.nominal_dp) > 0
+                            ? formatRupiah(Number(r.nominal_dp))
+                            : '-'}
                         </td>
                         <td className="py-3 px-4 text-right font-medium whitespace-nowrap">
                           {formatRupiah(r.total_tagihan)}
@@ -680,7 +740,6 @@ export default function RamadhanReservationPage() {
         {/* ================= TAB 3: FORECAST RESERVASI ================= */}
         {activeTab === 'forecast' && (
           <div className="space-y-5">
-            {/* Header & Filter Dari Tanggal - Sampai Tanggal */}
             <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-slate-800">
@@ -731,7 +790,6 @@ export default function RamadhanReservationPage() {
               </div>
             </div>
 
-            {/* Kotak Ringkasan Forecast */}
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                 <div className="text-xs text-slate-500">Meja Terisi</div>
@@ -769,7 +827,6 @@ export default function RamadhanReservationPage() {
               </div>
             </div>
 
-            {/* Tabel Rincian Forecast */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
               {loadingForecast ? (
                 <div className="text-center py-12 text-sm text-slate-500">Memuat forecast...</div>
@@ -890,17 +947,42 @@ export default function RamadhanReservationPage() {
                     onChange={(e) =>
                       setFormState({
                         ...formState,
-                        status_pembayaran: e.target.value as 'Paid' | 'DP' | 'Compliment',
+                        status_pembayaran: e.target.value as
+                          | 'Paid'
+                          | 'DP'
+                          | 'Tentative'
+                          | 'Compliment',
                       })
                     }
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none"
                   >
-                    <option value="DP">DP</option>
+                    <option value="DP">DP (Down Payment)</option>
                     <option value="Paid">Paid (Lunas)</option>
+                    <option value="Tentative">Tentative (Belum Pasti)</option>
                     <option value="Compliment">Compliment (Rp 0)</option>
                   </select>
                 </div>
               </div>
+
+              {/* Input Nominal DP muncul otomatis saat memilih DP */}
+              {formState.status_pembayaran === 'DP' && (
+                <div>
+                  <label className="block text-xs font-semibold text-blue-700 mb-1">
+                    Nominal DP (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={formState.nominal_dp}
+                    onChange={(e) =>
+                      setFormState({ ...formState, nominal_dp: Number(e.target.value) })
+                    }
+                    placeholder="Contoh: 200000"
+                    className="w-full border border-blue-300 bg-blue-50/40 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -991,14 +1073,26 @@ export default function RamadhanReservationPage() {
         </div>
       )}
 
-      {/* ================= MODAL DETAIL MEJA HIJAU (SUDAH TERISI) ================= */}
+      {/* ================= MODAL DETAIL MEJA (HIJAU / KUNING TENTATIVE) ================= */}
       {detailTable && detailTable.reservation && (
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl overflow-hidden">
-            <div className="bg-emerald-600 text-white px-5 py-4 flex justify-between items-center">
+            <div
+              className={`${
+                detailTable.reservation.status_pembayaran === 'Tentative'
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-600'
+              } text-white px-5 py-4 flex justify-between items-center`}
+            >
               <div>
-                <h3 className="font-bold text-base">{detailTable.nama_meja} (Sudah Terisi)</h3>
-                <p className="text-xs text-emerald-100">{detailTable.reservation.id_reservasi}</p>
+                <h3 className="font-bold text-base">
+                  {detailTable.nama_meja} (
+                  {detailTable.reservation.status_pembayaran === 'Tentative'
+                    ? 'Tentative'
+                    : 'Sudah Terisi'}
+                  )
+                </h3>
+                <p className="text-xs text-white/90">{detailTable.reservation.id_reservasi}</p>
               </div>
               <button
                 onClick={() => setDetailTable(null)}
@@ -1026,8 +1120,37 @@ export default function RamadhanReservationPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Status</span>
-                <span className="font-semibold">{detailTable.reservation.status_pembayaran}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-semibold ${getStatusBadgeClass(
+                    detailTable.reservation.status_pembayaran
+                  )}`}
+                >
+                  {detailTable.reservation.status_pembayaran}
+                </span>
               </div>
+              {detailTable.reservation.status_pembayaran === 'DP' &&
+                Number(detailTable.reservation.nominal_dp) > 0 && (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Nominal DP</span>
+                      <span className="font-semibold text-blue-700">
+                        {formatRupiah(Number(detailTable.reservation.nominal_dp))}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Sisa Tagihan</span>
+                      <span className="font-semibold text-rose-600">
+                        {formatRupiah(
+                          Math.max(
+                            0,
+                            Number(detailTable.reservation.total_tagihan) -
+                              Number(detailTable.reservation.nominal_dp)
+                          )
+                        )}
+                      </span>
+                    </div>
+                  </>
+                )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Tagihan</span>
                 <span className="font-bold text-[#00215b]">
@@ -1121,17 +1244,35 @@ export default function RamadhanReservationPage() {
                 <div className="flex justify-between items-center">
                   <span className="text-slate-600">Status</span>
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      detailReport.status_pembayaran === 'Compliment'
-                        ? 'bg-amber-100 text-amber-800'
-                        : detailReport.status_pembayaran === 'Paid'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-blue-100 text-blue-800'
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${getStatusBadgeClass(
+                      detailReport.status_pembayaran
+                    )}`}
                   >
                     {detailReport.status_pembayaran}
                   </span>
                 </div>
+                {detailReport.status_pembayaran === 'DP' &&
+                  Number(detailReport.nominal_dp) > 0 && (
+                    <>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-600">Nominal DP</span>
+                        <span className="font-semibold text-blue-700">
+                          {formatRupiah(Number(detailReport.nominal_dp))}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-600">Sisa Tagihan</span>
+                        <span className="font-semibold text-rose-600">
+                          {formatRupiah(
+                            Math.max(
+                              0,
+                              Number(detailReport.total_tagihan) - Number(detailReport.nominal_dp)
+                            )
+                          )}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                   <span className="text-slate-600 font-medium">Total Tagihan</span>
                   <span className="font-bold text-base text-[#00215b]">
