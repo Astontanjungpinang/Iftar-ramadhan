@@ -345,7 +345,7 @@ export default function RamadhanReservationPage() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 pb-16">
+    <div className="min-h-screen bg-slate-50 text-slate-800 pb-12">
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div
@@ -359,7 +359,7 @@ export default function RamadhanReservationPage() {
 
       {/* HEADER */}
       <header className="bg-[#00215b] text-white shadow-md">
-        <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="max-w-[1600px] mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
               Reservasi Iftar Ramadhan 2027
@@ -403,18 +403,18 @@ export default function RamadhanReservationPage() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 mt-6">
-        {/* ================= TAB 1: DENAH MEJA ================= */}
+      <main className="max-w-[1600px] mx-auto px-4 mt-4">
+        {/* ================= TAB 1: DENAH MEJA (COMPACT & FULL WIDTH) ================= */}
         {activeTab === 'tables' && (
-          <div className="space-y-5">
-            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
               <div className="flex items-center gap-3">
                 <label className="text-sm font-semibold text-slate-700">Pilih Tanggal:</label>
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00215b]"
+                  className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#00215b]"
                 />
                 <button
                   onClick={() => fetchTables(selectedDate)}
@@ -425,11 +425,11 @@ export default function RamadhanReservationPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                   Terisi: {reservedCount}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
                   <span className="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
                   Tersedia: {availableCount}
                 </span>
@@ -443,7 +443,7 @@ export default function RamadhanReservationPage() {
                 Belum ada data meja di sheet <code className="font-mono text-xs">Master_Meja</code>.
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 2xl:grid-cols-12 gap-2">
                 {tables.map((t) => {
                   const totalPax = t.reservation
                     ? Number(t.reservation.pax_dewasa) +
@@ -462,50 +462,55 @@ export default function RamadhanReservationPage() {
                           setModalTable(t);
                         }
                       }}
-                      className={`relative rounded-xl p-4 text-left border transition shadow-sm flex flex-col justify-between min-h-[128px] ${
+                      className={`relative rounded-lg p-2 text-left border transition shadow-sm flex flex-col justify-between min-h-[76px] ${
                         t.is_reserved
                           ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
                           : 'bg-white border-slate-200 text-slate-800 hover:border-[#00215b] hover:shadow-md'
                       }`}
                     >
-                      <div className="flex items-start justify-between w-full">
-                        <div>
-                          <div className="text-base font-bold">{t.nama_meja}</div>
+                      <div className="flex items-start justify-between gap-1 w-full">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold leading-tight truncate">
+                            {t.nama_meja}
+                          </div>
                           <div
-                            className={`text-[11px] ${
+                            className={`text-[10px] leading-tight truncate mt-0.5 ${
                               t.is_reserved ? 'text-emerald-100' : 'text-slate-500'
                             }`}
                           >
-                            {t.area} • Kap. {t.kapasitas} Pax
+                            {t.area}
+                            {t.kapasitas ? ` • ${t.kapasitas}p` : ''}
                           </div>
                         </div>
                         <span
-                          className={`w-3 h-3 rounded-full ${
-                            t.is_reserved ? 'bg-white shadow-sm' : 'bg-slate-300'
+                          className={`w-2 h-2 rounded-full shrink-0 mt-0.5 ${
+                            t.is_reserved ? 'bg-white' : 'bg-slate-300'
                           }`}
                           title={t.is_reserved ? 'Sudah Direservasi' : 'Tersedia'}
                         />
                       </div>
 
                       {t.is_reserved && t.reservation ? (
-                        <div className="mt-3 pt-2 border-t border-emerald-500/60 text-xs space-y-0.5">
+                        <div className="mt-1.5 pt-1 border-t border-emerald-500/60 text-[10px] leading-tight space-y-0.5">
                           <div className="font-semibold truncate">{t.reservation.nama_tamu}</div>
-                          <div className="text-emerald-100 flex items-center justify-between">
-                            <span>{totalPax} Pax</span>
+                          <div className="text-emerald-100 flex items-center justify-between gap-1">
+                            <span>{totalPax}p</span>
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              className={`px-1 rounded text-[9px] font-bold ${
                                 t.reservation.status_pembayaran === 'Compliment'
                                   ? 'bg-amber-400 text-amber-950'
                                   : 'bg-emerald-800 text-white'
                               }`}
                             >
-                              {t.reservation.status_pembayaran}
+                              {t.reservation.status_pembayaran === 'Compliment'
+                                ? 'Comp'
+                                : t.reservation.status_pembayaran}
                             </span>
                           </div>
                         </div>
                       ) : (
-                        <div className="mt-3 pt-2 border-t border-slate-100 text-xs font-medium text-[#00215b]">
-                          + Klik untuk reservasi
+                        <div className="mt-1.5 pt-1 border-t border-slate-100 text-[10px] font-medium text-[#00215b]">
+                          + Pesan
                         </div>
                       )}
                     </button>
@@ -718,7 +723,7 @@ export default function RamadhanReservationPage() {
               </div>
             </div>
 
-            {/* Kotak Ringkasan Forecast (Sama seperti Report + Total Pax) */}
+            {/* Kotak Ringkasan Forecast */}
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                 <div className="text-xs text-slate-500">Meja Terisi</div>
