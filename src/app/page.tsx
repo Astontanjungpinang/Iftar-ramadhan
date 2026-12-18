@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 
 // --- TYPES ---
 type PaymentStatus = 'Paid' | 'DP' | 'Tentative' | 'City Ledger' | 'Compliment';
+type PaymentMethod = 'Bank Transfer' | 'Cash' | 'Kartu Kredit';
 
 interface ReservationData {
   id_reservasi: string;
@@ -15,6 +16,7 @@ interface ReservationData {
   pax_anak_bayar: number;
   pax_anak_free: number;
   status_pembayaran: PaymentStatus;
+  metode_pembayaran?: string;
   status_booking: 'Active' | 'Cancelled';
   total_tagihan: number;
   nominal_dp?: number;
@@ -111,6 +113,7 @@ export default function RamadhanReservationPage() {
   });
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [updatingPayment, setUpdatingPayment] = useState<boolean>(false);
+  const [settlementMethod, setSettlementMethod] = useState<PaymentMethod>('Bank Transfer');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // State Modal Detail Meja Terisi (untuk lihat / lunasi / cancel)
@@ -259,23 +262,22 @@ export default function RamadhanReservationPage() {
     }
   };
 
-  // --- PELUNASAN (UBAH STATUS KE PAID) ---
+  // --- PELUNASAN (UBAH STATUS KE PAID + METODE PEMBAYARAN) ---
   const handleMarkPaid = async (idReservasi: string) => {
-    const confirmPaid = window.confirm(
-      `Konfirmasi pelunasan untuk reservasi ${idReservasi}? Status akan diubah menjadi Paid (Lunas).`
-    );
-    if (!confirmPaid) return;
-
     setUpdatingPayment(true);
     try {
       const res = await fetch('/api/reservasi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'mark_paid', id_reservasi: idReservasi }),
+        body: JSON.stringify({
+          action: 'mark_paid',
+          id_reservasi: idReservasi,
+          metode_pembayaran: settlementMethod,
+        }),
       });
       const json = await res.json();
       if (json.success) {
-        showToast('success', json.message || 'Pembayaran berhasil dilunasi!');
+        showToast('success', json.message || `Pembayaran dilunasi via ${settlementMethod}!`);
         setDetailTable(null);
         setDetailReport(null);
         if (activeTab === 'tables') fetchTables(selectedDate);
@@ -332,6 +334,7 @@ export default function RamadhanReservationPage() {
       'Anak Berbayar',
       'Anak Free',
       'Status Bayar',
+      'Metode Pelunasan',
       'Nominal DP',
       'Total Tagihan',
       'Input By',
@@ -347,6 +350,7 @@ export default function RamadhanReservationPage() {
       r.pax_anak_bayar,
       r.pax_anak_free,
       r.status_pembayaran,
+      `"${r.metode_pembayaran || ''}"`,
       Number(r.nominal_dp) || 0,
       r.total_tagihan,
       `"${r.input_by}"`,
@@ -539,6 +543,7 @@ export default function RamadhanReservationPage() {
                       type="button"
                       onClick={() => {
                         if (t.is_reserved) {
+                          setSettlementMethod('Bank Transfer');
                           setDetailTable(t);
                         } else {
                           setModalTable(t);
@@ -729,6 +734,7 @@ export default function RamadhanReservationPage() {
                       <th className="py-3 px-4 text-center">Anak Bayar</th>
                       <th className="py-3 px-4 text-center">Anak Free</th>
                       <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Metode</th>
                       <th className="py-3 px-4 text-right">DP</th>
                       <th className="py-3 px-4 text-right">Tagihan</th>
                       <th className="py-3 px-4">Staf</th>
@@ -738,7 +744,10 @@ export default function RamadhanReservationPage() {
                     {reportData.map((r) => (
                       <tr
                         key={r.id_reservasi}
-                        onClick={() => setDetailReport(r)}
+                        onClick={() => {
+                          setSettlementMethod('Bank Transfer');
+                          setDetailReport(r);
+                        }}
                         className="hover:bg-blue-50/70 cursor-pointer transition"
                         title="Klik untuk melihat detail remark & pembayaran"
                       >
@@ -761,6 +770,9 @@ export default function RamadhanReservationPage() {
                           >
                             {r.status_pembayaran}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                          {r.metode_pembayaran || '-'}
                         </td>
                         <td className="py-3 px-4 text-right font-medium text-blue-700 whitespace-nowrap">
                           {r.status_pembayaran === 'DP' && Number(r.nominal_dp) > 0
@@ -1168,6 +1180,14 @@ export default function RamadhanReservationPage() {
                   {detailTable.reservation.status_pembayaran}
                 </span>
               </div>
+              {detailTable.reservation.metode_pembayaran && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Metode Pelunasan</span>
+                  <span className="font-semibold text-emerald-700">
+                    {detailTable.reservation.metode_pembayaran}
+                  </span>
+                </div>
+              )}
               {detailTable.reservation.status_pembayaran === 'DP' &&
                 Number(detailTable.reservation.nominal_dp) > 0 && (
                   <>
@@ -1204,6 +1224,26 @@ export default function RamadhanReservationPage() {
               {detailTable.reservation.catatan && (
                 <div className="bg-slate-50 p-2.5 rounded-lg text-xs text-slate-600 border border-slate-200">
                   <strong>Catatan:</strong> {detailTable.reservation.catatan}
+                </div>
+              )}
+
+              {/* Pilihan Metode Pelunasan (muncul jika belum Paid / Compliment) */}
+              {(detailTable.reservation.status_pembayaran === 'DP' ||
+                detailTable.reservation.status_pembayaran === 'Tentative' ||
+                detailTable.reservation.status_pembayaran === 'City Ledger') && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2 mt-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                    Metode Pelunasan
+                  </label>
+                  <select
+                    value={settlementMethod}
+                    onChange={(e) => setSettlementMethod(e.target.value as PaymentMethod)}
+                    className="w-full border border-emerald-300 bg-white rounded-lg px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Kartu Kredit">Kartu Kredit</option>
+                  </select>
                 </div>
               )}
 
@@ -1304,6 +1344,14 @@ export default function RamadhanReservationPage() {
                     {detailReport.status_pembayaran}
                   </span>
                 </div>
+                {detailReport.metode_pembayaran && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600">Metode Pelunasan</span>
+                    <span className="font-semibold text-emerald-700">
+                      {detailReport.metode_pembayaran}
+                    </span>
+                  </div>
+                )}
                 {detailReport.status_pembayaran === 'DP' &&
                   Number(detailReport.nominal_dp) > 0 && (
                     <>
@@ -1333,6 +1381,26 @@ export default function RamadhanReservationPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Pilihan Metode Pelunasan di Report */}
+              {(detailReport.status_pembayaran === 'DP' ||
+                detailReport.status_pembayaran === 'Tentative' ||
+                detailReport.status_pembayaran === 'City Ledger') && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                    Metode Pelunasan
+                  </label>
+                  <select
+                    value={settlementMethod}
+                    onChange={(e) => setSettlementMethod(e.target.value as PaymentMethod)}
+                    className="w-full border border-emerald-300 bg-white rounded-lg px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Kartu Kredit">Kartu Kredit</option>
+                  </select>
+                </div>
+              )}
 
               {/* Kotak Remark / Catatan */}
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
