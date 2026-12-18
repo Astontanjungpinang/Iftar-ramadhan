@@ -101,12 +101,12 @@ export default function RamadhanReservationPage() {
   const [reportData, setReportData] = useState<ReservationData[]>([]);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
 
-  // State Forecast
+  // State Forecast (Filter Dari Tanggal -> Sampai Tanggal)
   const [forecastList, setForecastList] = useState<ForecastItem[]>([]);
   const [totalMejaHotel, setTotalMejaHotel] = useState<number>(0);
   const [loadingForecast, setLoadingForecast] = useState<boolean>(false);
-  const [forecastDays, setForecastDays] = useState<number>(30); // 1 - 30 hari, 0 = Semua
   const [forecastStartDate, setForecastStartDate] = useState<string>('2027-02-01');
+  const [forecastEndDate, setForecastEndDate] = useState<string>('2027-03-10');
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -311,14 +311,11 @@ export default function RamadhanReservationPage() {
   const reservedCount = tables.filter((t) => t.is_reserved).length;
   const availableCount = tables.length - reservedCount;
 
-  // Filter Forecast berdasarkan tanggal mulai & rentang 1-30 hari
+  // Filter Forecast berdasarkan rentang Dari Tanggal -> Sampai Tanggal
   const filteredForecast = forecastList.filter((f) => {
-    if (forecastDays === 0) return true;
-    const start = new Date(forecastStartDate);
-    const end = new Date(start);
-    end.setDate(start.getDate() + (forecastDays - 1));
-    const current = new Date(f.tanggal);
-    return current >= start && current <= end;
+    if (forecastStartDate && f.tanggal < forecastStartDate) return false;
+    if (forecastEndDate && f.tanggal > forecastEndDate) return false;
+    return true;
   });
 
   // Ringkasan kotak-kotak Forecast
@@ -670,7 +667,7 @@ export default function RamadhanReservationPage() {
         {/* ================= TAB 3: FORECAST RESERVASI ================= */}
         {activeTab === 'forecast' && (
           <div className="space-y-5">
-            {/* Header & Filter Rentang 1 - 30 Hari */}
+            {/* Header & Filter Dari Tanggal - Sampai Tanggal */}
             <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-slate-800">
@@ -683,7 +680,7 @@ export default function RamadhanReservationPage() {
 
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-semibold text-slate-600">Mulai:</label>
+                  <label className="text-xs font-semibold text-slate-600">Dari Tanggal:</label>
                   <input
                     type="date"
                     value={forecastStartDate}
@@ -693,26 +690,30 @@ export default function RamadhanReservationPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-semibold text-slate-600">Rentang:</label>
-                  <select
-                    value={forecastDays}
-                    onChange={(e) => setForecastDays(Number(e.target.value))}
-                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white"
-                  >
-                    <option value={0}>Semua Tanggal</option>
-                    {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
-                      <option key={d} value={d}>
-                        {d} Hari
-                      </option>
-                    ))}
-                  </select>
+                  <label className="text-xs font-semibold text-slate-600">Sampai Tanggal:</label>
+                  <input
+                    type="date"
+                    value={forecastEndDate}
+                    onChange={(e) => setForecastEndDate(e.target.value)}
+                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
+                  />
                 </div>
 
                 <button
-                  onClick={fetchForecast}
+                  onClick={() => {
+                    setForecastStartDate('');
+                    setForecastEndDate('');
+                  }}
                   className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium"
                 >
-                  Refresh Forecast
+                  Semua
+                </button>
+
+                <button
+                  onClick={fetchForecast}
+                  className="text-xs bg-[#00215b] hover:bg-blue-900 text-white px-3 py-2 rounded-lg font-medium"
+                >
+                  Refresh
                 </button>
               </div>
             </div>
