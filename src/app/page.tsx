@@ -93,6 +93,9 @@ export default function RamadhanReservationPage() {
   // State Modal Detail Meja Terisi (untuk lihat / cancel)
   const [detailTable, setDetailTable] = useState<TableItem | null>(null);
 
+  // State Modal Detail Baris Report (Remark & Pembayaran)
+  const [detailReport, setDetailReport] = useState<ReservationData | null>(null);
+
   // State Report
   const [reportMode, setReportMode] = useState<'daily' | 'monthly'>('daily');
   const [reportDate, setReportDate] = useState<string>('2027-02-08');
@@ -631,7 +634,12 @@ export default function RamadhanReservationPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {reportData.map((r) => (
-                      <tr key={r.id_reservasi} className="hover:bg-slate-50">
+                      <tr
+                        key={r.id_reservasi}
+                        onClick={() => setDetailReport(r)}
+                        className="hover:bg-blue-50/70 cursor-pointer transition"
+                        title="Klik untuk melihat detail remark & pembayaran"
+                      >
                         <td className="py-3 px-4 whitespace-nowrap">
                           {formatTanggal(r.tanggal_reservasi)}
                         </td>
@@ -1045,6 +1053,106 @@ export default function RamadhanReservationPage() {
                 </button>
                 <button
                   onClick={() => setDetailTable(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL DETAIL REPORT (REMARK & PEMBAYARAN) ================= */}
+      {detailReport && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setDetailReport(null)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#00215b] text-white px-5 py-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-bold text-base">Detail Reservasi — {detailReport.id_meja}</h3>
+                <p className="text-xs text-blue-200">{detailReport.id_reservasi}</p>
+              </div>
+              <button
+                onClick={() => setDetailReport(null)}
+                className="text-white/80 hover:text-white text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Tanggal</span>
+                <span className="font-semibold">
+                  {formatTanggal(detailReport.tanggal_reservasi)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Nama Tamu</span>
+                <span className="font-semibold">{detailReport.nama_tamu}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">No. HP / WA</span>
+                <span>{detailReport.no_hp || '-'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Rincian Pax</span>
+                <span className="font-medium text-right">
+                  {detailReport.pax_dewasa} Dewasa, {detailReport.pax_anak_bayar} Anak Bayar,{' '}
+                  {detailReport.pax_anak_free} Free
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Diinput Oleh</span>
+                <span>{detailReport.input_by}</span>
+              </div>
+
+              {/* Kotak Detail Pembayaran */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Detail Pembayaran
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-600">Status</span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      detailReport.status_pembayaran === 'Compliment'
+                        ? 'bg-amber-100 text-amber-800'
+                        : detailReport.status_pembayaran === 'Paid'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-blue-100 text-blue-800'
+                    }`}
+                  >
+                    {detailReport.status_pembayaran}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+                  <span className="text-slate-600 font-medium">Total Tagihan</span>
+                  <span className="font-bold text-base text-[#00215b]">
+                    {formatRupiah(detailReport.total_tagihan)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Kotak Remark / Catatan */}
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-1">
+                  Remark / Catatan
+                </div>
+                <p className="text-xs text-slate-700 whitespace-pre-wrap">
+                  {detailReport.catatan ? detailReport.catatan : 'Tidak ada remark / catatan.'}
+                </p>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  onClick={() => setDetailReport(null)}
                   className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
                 >
                   Tutup
