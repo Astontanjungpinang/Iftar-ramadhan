@@ -1,0 +1,933 @@
+'use client';
+
+import React, { useEffect, useState, useCallback } from 'react';
+
+// --- TYPES ---
+interface ReservationData {
+  id_reservasi: string;
+  tanggal_reservasi: string;
+  id_meja: string;
+  nama_tamu: string;
+  no_hp: string;
+  pax_dewasa: number;
+  pax_anak_bayar: number;
+  pax_anak_free: number;
+  status_pembayaran: 'Paid' | 'DP' | 'Compliment';
+  status_booking: 'Active' | 'Cancelled';
+  total_tagihan: number;
+  input_by: string;
+  catatan: string;
+  created_at: string;
+}
+
+interface TableItem {
+  id_meja: string;
+  nama_meja: string;
+  area: string;
+  kapasitas: number;
+  is_reserved: boolean;
+  reservation: ReservationData | null;
+}
+
+interface ReportSummary {
+  total_reservasi: number;
+  total_compliment_meja: number;
+  pax_dewasa: number;
+  pax_anak_bayar: number;
+  pax_anak_free: number;
+  total_pax: number;
+  total_revenue: number;
+}
+
+interface ForecastItem {
+  tanggal: string;
+  total_meja_terisi: number;
+  sisa_meja: number;
+  pax_dewasa: number;
+  pax_anak_bayar: number;
+  pax_anak_free: number;
+  pax_compliment: number;
+  estimasi_revenue: number;
+}
+
+// Helper Format Rupiah
+const formatRupiah = (amount: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(Number(amount) || 0);
+
+// Default Tanggal: Hari ini atau awal Ramadhan 2027 (misal 2027-02-08)
+const getTodayStr = () => new Date().toISOString().split('T')[0];
+
+export default function RamadhanReservationPage() {
+  const [activeTab, setActiveTab] = useState<'tables' | 'report' | 'forecast'>('tables');
+
+  // State Denah Meja
+  const [selectedDate, setSelectedDate] = useState<string>('2027-02-08');
+  const [tables, setTables] = useState<TableItem[]>([]);
+  const [loadingTables, setLoadingTables] = useState<boolean>(false);
+
+  // State Modal Input Reservasi
+  const [modalTable, setModalTable] = useState<TableItem | null>(null);
+  const [formState, setFormState] = useState({
+    nama_tamu: '',
+    no_hp: '',
+    pax_dewasa: 2,
+    pax_anak_bayar: 0,
+    pax_anak_free: 0,
+    status_pembayaran: 'DP' as 'Paid' | 'DP' | 'Compliment',
+    input_by: '',
+    catatan: '',
+  });
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // State Modal Detail Meja Terisi (untuk lihat / cancel)
+  const [detailTable, setDetailTable] = useState<TableItem | null>(null);
+
+  // State Report
+  const [reportMode, setReportMode] = useState<'daily' | 'monthly'>('daily');
+  const [reportDate, setReportDate] = useState<string>('2027-02-08');
+  const [reportMonth, setReportMonth] = useState<string>('2027-02');
+  const [reportSummary, setReportSummary] = useState<ReportSummary | null>(null);
+  const [reportData, setReportData] = useState<ReservationData[]>([]);
+  const [loadingReport, setLoadingReport] = useState<boolean>(false);
+
+  // State Forecast
+  const [forecastList, setForecastList] = useState<ForecastItem[]>([]);
+  const [totalMejaHotel, setTotalMejaHotel] = useState<number>(0);
+  const [loadingForecast, setLoadingForecast] = useState<boolean>(false);
+
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4500);
+  };
+
+  // --- FETCH DATA ---
+  const fetchTables = useCallback(async (date: string) => {
+    setLoadingTables(true);
+    try {
+      const res = await fetch(`/api/reservasi?action=tables&date=${date}`);
+      const json = await res.json();
+      if (json.success) {
+        setTables(json.tables || []);
+      } else {
+        showToast('error', json.message || 'Gagal memuat status meja.');
+      }
+    } catch {
+      showToast('error', 'Koneksi gagal saat memuat data meja.');
+    } finally {
+      setLoadingTables(false);
+    }
+  }, []);
+
+  const fetchReport = useCallback(async () => {
+    setLoadingReport(true);
+    try {
+      const query =
+        reportMode === 'daily'
+          ? `action=report_daily&date=${reportDate}`
+          : `action=report_monthly&month=${reportMonth}`;
+      const res = await fetch(`/api/reservasi?${query}`);
+      const json = await res.json();
+      if (json.success) {
+        setReportSummary(json.summary);
+        setReportData(json.data || []);
+      } else {
+        showToast('error', json.message || 'Gagal memuat laporan.');
+      }
+    } catch {
+      showToast('error', 'Koneksi gagal saat memuat laporan.');
+    } finally {
+      setLoadingReport(false);
+    }
+  }, [reportMode, reportDate, reportMonth]);
+
+  const fetchForecast = useCallback(async () => {
+    setLoadingForecast(true);
+    try {
+      const res = await fetch(`/api/reservasi?action=forecast`);
+      const json = await res.json();
+      if (json.success) {
+        setForecastList(json.forecast || []);
+        setTotalMejaHotel(json.total_meja_hotel || 0);
+      } else {
+        showToast('error', json.message || 'Gagal memuat forecast.');
+      }
+    } catch {
+      showToast('error', 'Koneksi gagal saat memuat forecast.');
+    } finally {
+      setLoadingForecast(false);
+    }
+  }, []);
+
+  // Trigger fetch saat tab atau tanggal berubah
+  useEffect(() => {
+    if (activeTab === 'tables') fetchTables(selectedDate);
+  }, [activeTab, selectedDate, fetchTables]);
+
+  useEffect(() => {
+    if (activeTab === 'report') fetchReport();
+  }, [activeTab, fetchReport]);
+
+  useEffect(() => {
+    if (activeTab === 'forecast') fetchForecast();
+  }, [activeTab, fetchForecast]);
+
+  // --- SUBMIT RESERVASI BARU ---
+  const handleCreateReservation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalTable) return;
+    if (!formState.nama_tamu.trim() || !formState.input_by.trim()) {
+      showToast('error', 'Nama tamu dan nama staf penginput wajib diisi.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/reservasi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          tanggal_reservasi: selectedDate,
+          id_meja: modalTable.id_meja,
+          ...formState,
+        }),
+      });
+      const json = await res.json();
+
+      if (json.success) {
+        showToast('success', `Meja ${modalTable.nama_meja} berhasil direservasi!`);
+        setModalTable(null);
+        setFormState({
+          nama_tamu: '',
+          no_hp: '',
+          pax_dewasa: 2,
+          pax_anak_bayar: 0,
+          pax_anak_free: 0,
+          status_pembayaran: 'DP',
+          input_by: formState.input_by, // Pertahankan nama staf agar praktis
+          catatan: '',
+        });
+        fetchTables(selectedDate);
+      } else {
+        showToast('error', json.message || 'Gagal menyimpan reservasi.');
+      }
+    } catch {
+      showToast('error', 'Gagal menghubungi server.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // --- CANCEL RESERVASI ---
+  const handleCancelReservation = async (idReservasi: string) => {
+    const confirmCancel = window.confirm(
+      `Yakin ingin membatalkan reservasi ${idReservasi}? Meja akan kembali tersedia.`
+    );
+    if (!confirmCancel) return;
+
+    try {
+      const res = await fetch('/api/reservasi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', id_reservasi: idReservasi }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast('success', json.message);
+        setDetailTable(null);
+        fetchTables(selectedDate);
+      } else {
+        showToast('error', json.message || 'Gagal membatalkan reservasi.');
+      }
+    } catch {
+      showToast('error', 'Terjadi kesalahan saat membatalkan reservasi.');
+    }
+  };
+
+  // --- EXPORT CSV ---
+  const exportToCSV = () => {
+    if (reportData.length === 0) {
+      showToast('error', 'Tidak ada data untuk diexport.');
+      return;
+    }
+    const headers = [
+      'ID Reservasi',
+      'Tanggal',
+      'ID Meja',
+      'Nama Tamu',
+      'No HP',
+      'Pax Dewasa',
+      'Anak Berbayar',
+      'Anak Free',
+      'Status Bayar',
+      'Total Tagihan',
+      'Input By',
+      'Catatan',
+    ];
+    const rows = reportData.map((r) => [
+      r.id_reservasi,
+      r.tanggal_reservasi,
+      r.id_meja,
+      `"${r.nama_tamu}"`,
+      `'${r.no_hp}`,
+      r.pax_dewasa,
+      r.pax_anak_bayar,
+      r.pax_anak_free,
+      r.status_pembayaran,
+      r.total_tagihan,
+      `"${r.input_by}"`,
+      `"${r.catatan || ''}"`,
+    ]);
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute(
+      'download',
+      `Report_Ramadhan2027_${reportMode === 'daily' ? reportDate : reportMonth}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Statistik singkat di tab Denah
+  const reservedCount = tables.filter((t) => t.is_reserved).length;
+  const availableCount = tables.length - reservedCount;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 pb-16">
+      {/* TOAST NOTIFICATION */}
+      {toast && (
+        <div
+          className={`fixed top-5 right-5 z-50 px-5 py-3 rounded-lg shadow-lg text-sm font-medium text-white transition-all ${
+            toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* HEADER */}
+      <header className="bg-[#00215b] text-white shadow-md">
+        <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+              Reservasi Iftar Ramadhan 2027
+            </h1>
+            <p className="text-blue-200 text-xs sm:text-sm mt-0.5">
+              Manajemen Meja Real-Time, Anti Double-Booking & Forecast Pendapatan
+            </p>
+          </div>
+          <div className="flex gap-2 bg-white/10 p-1 rounded-lg">
+            <button
+              onClick={() => setActiveTab('tables')}
+              className={`px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition ${
+                activeTab === 'tables'
+                  ? 'bg-white text-[#00215b] shadow'
+                  : 'text-white hover:bg-white/10'
+              }`}
+            >
+              Denah Meja
+            </button>
+            <button
+              onClick={() => setActiveTab('report')}
+              className={`px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition ${
+                activeTab === 'report'
+                  ? 'bg-white text-[#00215b] shadow'
+                  : 'text-white hover:bg-white/10'
+              }`}
+            >
+              Report
+            </button>
+            <button
+              onClick={() => setActiveTab('forecast')}
+              className={`px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition ${
+                activeTab === 'forecast'
+                  ? 'bg-white text-[#00215b] shadow'
+                  : 'text-white hover:bg-white/10'
+              }`}
+            >
+              Forecast
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 mt-6">
+        {/* ================= TAB 1: DENAH MEJA ================= */}
+        {activeTab === 'tables' && (
+          <div className="space-y-5">
+            {/* Toolbar Tanggal & Ringkasan */}
+            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <label className="text-sm font-semibold text-slate-700">Pilih Tanggal:</label>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00215b]"
+                />
+                <button
+                  onClick={() => fetchTables(selectedDate)}
+                  className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium"
+                >
+                  Refresh
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                  Terisi: {reservedCount}
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                  Tersedia: {availableCount}
+                </span>
+              </div>
+            </div>
+
+            {/* Grid Meja */}
+            {loadingTables ? (
+              <div className="text-center py-16 text-slate-500 text-sm">Memuat status meja...</div>
+            ) : tables.length === 0 ? (
+              <div className="bg-white rounded-xl p-10 text-center text-slate-500 border border-dashed border-slate-300">
+                Belum ada data meja di sheet <code className="font-mono text-xs">Master_Meja</code>.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {tables.map((t) => {
+                  const totalPax = t.reservation
+                    ? Number(t.reservation.pax_dewasa) +
+                      Number(t.reservation.pax_anak_bayar) +
+                      Number(t.reservation.pax_anak_free)
+                    : 0;
+
+                  return (
+                    <button
+                      key={t.id_meja}
+                      type="button"
+                      onClick={() => {
+                        if (t.is_reserved) {
+                          // Tidak bisa direservasi ulang; hanya buka modal detail / cancel
+                          setDetailTable(t);
+                        } else {
+                          setModalTable(t);
+                        }
+                      }}
+                      className={`relative rounded-xl p-4 text-left border transition shadow-sm flex flex-col justify-between min-h-[128px] ${
+                        t.is_reserved
+                          ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
+                          : 'bg-white border-slate-200 text-slate-800 hover:border-[#00215b] hover:shadow-md'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between w-full">
+                        <div>
+                          <div className="text-base font-bold">{t.nama_meja}</div>
+                          <div
+                            className={`text-[11px] ${
+                              t.is_reserved ? 'text-emerald-100' : 'text-slate-500'
+                            }`}
+                          >
+                            {t.area} • Kap. {t.kapasitas} Pax
+                          </div>
+                        </div>
+                        <span
+                          className={`w-3 h-3 rounded-full ${
+                            t.is_reserved ? 'bg-white shadow-sm' : 'bg-slate-300'
+                          }`}
+                          title={t.is_reserved ? 'Sudah Direservasi' : 'Tersedia'}
+                        />
+                      </div>
+
+                      {t.is_reserved && t.reservation ? (
+                        <div className="mt-3 pt-2 border-t border-emerald-500/60 text-xs space-y-0.5">
+                          <div className="font-semibold truncate">{t.reservation.nama_tamu}</div>
+                          <div className="text-emerald-100 flex items-center justify-between">
+                            <span>{totalPax} Pax</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                t.reservation.status_pembayaran === 'Compliment'
+                                  ? 'bg-amber-400 text-amber-950'
+                                  : 'bg-emerald-800 text-white'
+                              }`}
+                            >
+                              {t.reservation.status_pembayaran}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-3 pt-2 border-t border-slate-100 text-xs font-medium text-[#00215b]">
+                          + Klik untuk reservasi
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 2: REPORT HARIAN & BULANAN ================= */}
+        {activeTab === 'report' && (
+          <div className="space-y-5">
+            {/* Filter Control */}
+            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs font-semibold">
+                  <button
+                    onClick={() => setReportMode('daily')}
+                    className={`px-3 py-2 ${
+                      reportMode === 'daily'
+                        ? 'bg-[#00215b] text-white'
+                        : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Harian
+                  </button>
+                  <button
+                    onClick={() => setReportMode('monthly')}
+                    className={`px-3 py-2 ${
+                      reportMode === 'monthly'
+                        ? 'bg-[#00215b] text-white'
+                        : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Bulanan
+                  </button>
+                </div>
+
+                {reportMode === 'daily' ? (
+                  <input
+                    type="date"
+                    value={reportDate}
+                    onChange={(e) => setReportDate(e.target.value)}
+                    className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                ) : (
+                  <input
+                    type="month"
+                    value={reportMonth}
+                    onChange={(e) => setReportMonth(e.target.value)}
+                    className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                )}
+              </div>
+
+              <button
+                onClick={exportToCSV}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg shadow-sm"
+              >
+                Export CSV
+              </button>
+            </div>
+
+            {/* Summary Cards */}
+            {reportSummary && (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="text-xs text-slate-500">Total Meja</div>
+                  <div className="text-xl font-bold mt-1">{reportSummary.total_reservasi}</div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="text-xs text-slate-500">Pax Dewasa</div>
+                  <div className="text-xl font-bold mt-1">{reportSummary.pax_dewasa}</div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="text-xs text-slate-500">Anak Berbayar</div>
+                  <div className="text-xl font-bold mt-1">{reportSummary.pax_anak_bayar}</div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="text-xs text-slate-500">Anak Free</div>
+                  <div className="text-xl font-bold mt-1">{reportSummary.pax_anak_free}</div>
+                </div>
+                <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 shadow-sm">
+                  <div className="text-xs text-amber-700">Meja Compliment</div>
+                  <div className="text-xl font-bold text-amber-800 mt-1">
+                    {reportSummary.total_compliment_meja}
+                  </div>
+                </div>
+                <div className="bg-[#00215b] p-4 rounded-xl text-white shadow-sm">
+                  <div className="text-xs text-blue-200">Total Revenue</div>
+                  <div className="text-lg font-bold mt-1">
+                    {formatRupiah(reportSummary.total_revenue)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Table Report */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+              {loadingReport ? (
+                <div className="text-center py-12 text-sm text-slate-500">Memuat laporan...</div>
+              ) : reportData.length === 0 ? (
+                <div className="text-center py-12 text-sm text-slate-500">
+                  Tidak ada reservasi aktif pada periode ini.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead className="bg-slate-100 text-slate-700 uppercase text-[11px]">
+                    <tr>
+                      <th className="py-3 px-4">Tanggal</th>
+                      <th className="py-3 px-4">Meja</th>
+                      <th className="py-3 px-4">Nama Tamu</th>
+                      <th className="py-3 px-4 text-center">Dewasa</th>
+                      <th className="py-3 px-4 text-center">Anak Bayar</th>
+                      <th className="py-3 px-4 text-center">Anak Free</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Tagihan</th>
+                      <th className="py-3 px-4">Staf</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportData.map((r) => (
+                      <tr key={r.id_reservasi} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 whitespace-nowrap">{r.tanggal_reservasi}</td>
+                        <td className="py-3 px-4 font-semibold">{r.id_meja}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium">{r.nama_tamu}</div>
+                          <div className="text-[11px] text-slate-500">{r.no_hp}</div>
+                        </td>
+                        <td className="py-3 px-4 text-center">{r.pax_dewasa}</td>
+                        <td className="py-3 px-4 text-center">{r.pax_anak_bayar}</td>
+                        <td className="py-3 px-4 text-center">{r.pax_anak_free}</td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              r.status_pembayaran === 'Compliment'
+                                ? 'bg-amber-100 text-amber-800'
+                                : r.status_pembayaran === 'Paid'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-blue-100 text-blue-800'
+                            }`}
+                          >
+                            {r.status_pembayaran}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-medium whitespace-nowrap">
+                          {formatRupiah(r.total_tagihan)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">{r.input_by}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 3: FORECAST RESERVASI ================= */}
+        {activeTab === 'forecast' && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-800">
+                  Forecast Okupansi & Revenue Ramadhan 2027
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Total kapasitas hotel: <strong>{totalMejaHotel} meja</strong>
+                </p>
+              </div>
+              <button
+                onClick={fetchForecast}
+                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium"
+              >
+                Refresh Forecast
+              </button>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+              {loadingForecast ? (
+                <div className="text-center py-12 text-sm text-slate-500">Memuat forecast...</div>
+              ) : forecastList.length === 0 ? (
+                <div className="text-center py-12 text-sm text-slate-500">
+                  Belum ada data reservasi masuk untuk dihitung sebagai forecast.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead className="bg-slate-100 text-slate-700 uppercase text-[11px]">
+                    <tr>
+                      <th className="py-3 px-4">Tanggal</th>
+                      <th className="py-3 px-4 text-center">Meja Terisi</th>
+                      <th className="py-3 px-4 text-center">Sisa Meja</th>
+                      <th className="py-3 px-4 text-center">Pax Dewasa</th>
+                      <th className="py-3 px-4 text-center">Anak Bayar</th>
+                      <th className="py-3 px-4 text-center">Anak Free</th>
+                      <th className="py-3 px-4 text-center">Pax Compliment</th>
+                      <th className="py-3 px-4 text-right">Estimasi Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {forecastList.map((f) => (
+                      <tr key={f.tanggal} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-semibold whitespace-nowrap">{f.tanggal}</td>
+                        <td className="py-3 px-4 text-center">
+                          <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">
+                            {f.total_meja_terisi}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center font-medium text-slate-600">
+                          {f.sisa_meja}
+                        </td>
+                        <td className="py-3 px-4 text-center">{f.pax_dewasa}</td>
+                        <td className="py-3 px-4 text-center">{f.pax_anak_bayar}</td>
+                        <td className="py-3 px-4 text-center">{f.pax_anak_free}</td>
+                        <td className="py-3 px-4 text-center text-amber-700 font-medium">
+                          {f.pax_compliment}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-[#00215b] whitespace-nowrap">
+                          {formatRupiah(f.estimasi_revenue)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ================= MODAL INPUT RESERVASI ================= */}
+      {modalTable && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="bg-[#00215b] text-white px-5 py-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-bold text-base">Reservasi {modalTable.nama_meja}</h3>
+                <p className="text-xs text-blue-200">
+                  Tanggal: {selectedDate} • {modalTable.area}
+                </p>
+              </div>
+              <button
+                onClick={() => setModalTable(null)}
+                className="text-white/80 hover:text-white text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateReservation} className="p-5 space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nama Tamu *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.nama_tamu}
+                  onChange={(e) => setFormState({ ...formState, nama_tamu: e.target.value })}
+                  placeholder="Contoh: Budi Santoso"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-[#00215b] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    No. HP / WA
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.no_hp}
+                    onChange={(e) => setFormState({ ...formState, no_hp: e.target.value })}
+                    placeholder="0812..."
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Status Pembayaran
+                  </label>
+                  <select
+                    value={formState.status_pembayaran}
+                    onChange={(e) =>
+                      setFormState({
+                        ...formState,
+                        status_pembayaran: e.target.value as 'Paid' | 'DP' | 'Compliment',
+                      })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none"
+                  >
+                    <option value="DP">DP</option>
+                    <option value="Paid">Paid (Lunas)</option>
+                    <option value="Compliment">Compliment (Rp 0)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Dewasa</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formState.pax_dewasa}
+                    onChange={(e) =>
+                      setFormState({ ...formState, pax_dewasa: Number(e.target.value) })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-center"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Anak Bayar
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formState.pax_anak_bayar}
+                    onChange={(e) =>
+                      setFormState({ ...formState, pax_anak_bayar: Number(e.target.value) })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-center"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Anak Free
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formState.pax_anak_free}
+                    onChange={(e) =>
+                      setFormState({ ...formState, pax_anak_free: Number(e.target.value) })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-center"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Diinput Oleh (Nama Staf) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.input_by}
+                  onChange={(e) => setFormState({ ...formState, input_by: e.target.value })}
+                  placeholder="Nama staf F&B / FO"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
+                <textarea
+                  rows={2}
+                  value={formState.catatan}
+                  onChange={(e) => setFormState({ ...formState, catatan: e.target.value })}
+                  placeholder="Request baby chair, dekat panggung, dll..."
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalTable(null)}
+                  className="px-4 py-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60"
+                >
+                  {submitting ? 'Menyimpan...' : 'Simpan Reservasi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL DETAIL MEJA HIJAU (SUDAH TERISI) ================= */}
+      {detailTable && detailTable.reservation && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl overflow-hidden">
+            <div className="bg-emerald-600 text-white px-5 py-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-bold text-base">{detailTable.nama_meja} (Sudah Terisi)</h3>
+                <p className="text-xs text-emerald-100">{detailTable.reservation.id_reservasi}</p>
+              </div>
+              <button
+                onClick={() => setDetailTable(null)}
+                className="text-white/80 hover:text-white text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="p-5 space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Nama Tamu</span>
+                <span className="font-semibold">{detailTable.reservation.nama_tamu}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">No. HP</span>
+                <span>{detailTable.reservation.no_hp || '-'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Pax</span>
+                <span className="font-medium">
+                  {detailTable.reservation.pax_dewasa} Dewasa,{' '}
+                  {detailTable.reservation.pax_anak_bayar} Anak Bayar,{' '}
+                  {detailTable.reservation.pax_anak_free} Free
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Status</span>
+                <span className="font-semibold">{detailTable.reservation.status_pembayaran}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Tagihan</span>
+                <span className="font-bold text-[#00215b]">
+                  {formatRupiah(detailTable.reservation.total_tagihan)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Input By</span>
+                <span>{detailTable.reservation.input_by}</span>
+              </div>
+              {detailTable.reservation.catatan && (
+                <div className="bg-slate-50 p-2.5 rounded-lg text-xs text-slate-600 border border-slate-200">
+                  <strong>Catatan:</strong> {detailTable.reservation.catatan}
+                </div>
+              )}
+
+              <div className="pt-3 flex justify-between gap-2">
+                <button
+                  onClick={() => handleCancelReservation(detailTable.reservation!.id_reservasi)}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200"
+                >
+                  Batalkan Reservasi
+                </button>
+                <button
+                  onClick={() => setDetailTable(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
